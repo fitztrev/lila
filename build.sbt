@@ -367,7 +367,7 @@ lazy val security = module("security",
 
 lazy val shutup = module("shutup",
   Seq(db, mon),
-  tests.bundle
+  Seq(kafkaClients) ++ tests.bundle
 )
 
 lazy val challenge = module("challenge",

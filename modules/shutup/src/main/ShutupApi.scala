@@ -11,7 +11,8 @@ final class ShutupApi(
     gameRepo: lila.core.game.GameRepo,
     userApi: lila.core.user.UserApi,
     relationApi: lila.core.relation.RelationApi,
-    reportApi: lila.core.report.ReportApi
+    reportApi: lila.core.report.ReportApi,
+    kafka: KafkaPublisher
 )(using Executor)
     extends lila.core.shutup.ShutupApi:
 
@@ -28,19 +29,26 @@ final class ShutupApi(
       .map:
         ~_.flatMap(_.getAsOpt[List[PublicLine]]("pub"))
 
-  def teamForumMessage(userId: UserId, text: String) = record(userId, text, TextType.TeamForumMessage)
+  def teamForumMessage(userId: UserId, text: String) =
+    kafka.publish(userId, text, TextType.TeamForumMessage, none, none)
+    record(userId, text, TextType.TeamForumMessage)
+
   def publicText(userId: UserId, text: String, source: PublicSource) =
+    kafka.publish(userId, text, TextType.of(source), source.some, none)
     record(userId, text, TextType.of(source), source.some)
 
   def privateChat(chatId: String, userId: UserId, text: String) =
     gameRepo
       .getSourceAndUserIds(GameId(chatId))
-      .flatMap:
-        case (source, _) if source.has(lila.core.game.Source.Friend) => funit // ignore challenges
-        case (_, userIds) =>
-          record(userId, text, TextType.PrivateChat, none, userIds.find(userId !=))
+      .flatMap: (source, userIds) =>
+        val toUserId = userIds.find(userId !=)
+        kafka.publish(userId, text, TextType.PrivateChat, none, toUserId)
+        if source.has(lila.core.game.Source.Friend)
+        then funit // ignore challenges
+        else record(userId, text, TextType.PrivateChat, none, toUserId)
 
   def privateMessage(userId: UserId, toUserId: UserId, text: String) =
+    kafka.publish(userId, text, TextType.PrivateMessage, none, toUserId.some)
     record(userId, text, TextType.PrivateMessage, none, toUserId.some)
 
   private def record(
