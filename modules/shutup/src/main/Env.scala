@@ -14,7 +14,7 @@ final class Env(
     gameRepo: lila.core.game.GameRepo,
     userApi: lila.core.user.UserApi,
     db: lila.db.Db,
-    shutdown: akka.actor.CoordinatedShutdown
+    shutdown: org.apache.pekko.actor.CoordinatedShutdown
 )(using Executor):
 
   private val coll = db(CollName("shutup"))
