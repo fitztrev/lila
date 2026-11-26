@@ -30,6 +30,7 @@ final private class KafkaPublisher(config: KafkaPublisher.Config):
       KafkaProducer[String, String](props)
 
   def publish(
+      topic: String,
       userId: UserId,
       text: String,
       textType: TextType,
@@ -38,23 +39,23 @@ final private class KafkaPublisher(config: KafkaPublisher.Config):
   ): Unit =
     val event = ModerationEvent(userId, text, textType, source, toUserId)
     producer match
-      case None => logger.debug(event.toString)
+      case None => logger.debug(s"[$topic] $event")
       case Some(p) =>
         val record = ProducerRecord[String, String](
-          config.topic,
+          topic,
           userId.value, // key by author so one user's messages keep their order
           Json.stringify(event.json)
         )
         p.send(
           record,
-          (_, ex) => Option(ex).foreach(e => logger.warn(s"publish failed: ${e.getMessage}"))
+          (_, ex) => Option(ex).foreach(e => logger.warn(s"publish to $topic failed: ${e.getMessage}"))
         )
 
   def close(): Unit = producer.foreach(_.close(Duration.ofSeconds(2)))
 
 private object KafkaPublisher:
 
-  case class Config(bootstrapServers: String, topic: String)
+  case class Config(bootstrapServers: String)
 
   import lila.common.autoconfig.*
   given ConfigLoader[Config] = AutoConfig.loader[Config]

@@ -16,6 +16,8 @@ final class ShutupApi(
 )(using Executor)
     extends lila.core.shutup.ShutupApi:
 
+  private val commsTopic = "lila.comms"
+
   private given BSONDocumentHandler[UserRecord] = Macros.handler
   import lila.shutup.PublicLine.given
 
@@ -30,11 +32,11 @@ final class ShutupApi(
         ~_.flatMap(_.getAsOpt[List[PublicLine]]("pub"))
 
   def teamForumMessage(userId: UserId, text: String) =
-    kafka.publish(userId, text, TextType.TeamForumMessage, none, none)
+    kafka.publish(commsTopic, userId, text, TextType.TeamForumMessage, none, none)
     record(userId, text, TextType.TeamForumMessage)
 
   def publicText(userId: UserId, text: String, source: PublicSource) =
-    kafka.publish(userId, text, TextType.of(source), source.some, none)
+    kafka.publish(commsTopic, userId, text, TextType.of(source), source.some, none)
     record(userId, text, TextType.of(source), source.some)
 
   def privateChat(chatId: String, userId: UserId, text: String) =
@@ -42,13 +44,13 @@ final class ShutupApi(
       .getSourceAndUserIds(GameId(chatId))
       .flatMap: (source, userIds) =>
         val toUserId = userIds.find(userId !=)
-        kafka.publish(userId, text, TextType.PrivateChat, none, toUserId)
+        kafka.publish(commsTopic, userId, text, TextType.PrivateChat, none, toUserId)
         if source.has(lila.core.game.Source.Friend)
         then funit // ignore challenges
         else record(userId, text, TextType.PrivateChat, none, toUserId)
 
   def privateMessage(userId: UserId, toUserId: UserId, text: String) =
-    kafka.publish(userId, text, TextType.PrivateMessage, none, toUserId.some)
+    kafka.publish(commsTopic, userId, text, TextType.PrivateMessage, none, toUserId.some)
     record(userId, text, TextType.PrivateMessage, none, toUserId.some)
 
   private def record(
