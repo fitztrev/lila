@@ -56,6 +56,8 @@ in
   env = {
     pnpm_config_pm_on_fail = "error";
     REDIS_URI = "redis://127.0.0.1:${toString config.processes.redis.ports.main.value}";
+    # read by the `nats` CLI
+    NATS_URL = "nats://127.0.0.1:${toString config.processes.nats.ports.main.value}";
   };
 
   # https://devenv.sh/languages/
@@ -77,6 +79,10 @@ in
   services = {
     mongodb.enable = true;
     redis.enable = true;
+    nats = {
+      enable = true;
+      jetstream.enable = true;
+    };
   };
 
   process.proxy.enable = true;
@@ -100,6 +106,7 @@ in
           "net.domain" = lilaHost;
           "net.base_url" = "https://${lilaHost}";
           "net.socket.domains.0" = lilaHost;
+          "nats.url" = config.env.NATS_URL;
         };
       };
     };
@@ -113,6 +120,9 @@ in
           "csrf.origin" = "https://${lilaHost}";
         };
       };
+    };
+    nats = {
+      start.enable = false;
     };
     lila-fishnet = {
       start.enable = false;
@@ -141,6 +151,7 @@ in
     pkgs-master.oxfmt
     pkgs-master.tsgolint
     pkgs.lint-staged
+    pkgs.natscli
     pkgs-unstable.stylelint
     sasso
   ];
@@ -154,6 +165,16 @@ in
     };
     "format:ui" = {
       exec = "oxfmt";
+    };
+    "nats:stream" = {
+      # keeps every lila.* event so workers can consume them later; needs the nats process running
+      exec = ''
+        if nats stream info lila >/dev/null 2>&1; then
+          nats stream edit lila --subjects 'lila.>' --force
+        else
+          nats stream add lila --subjects 'lila.>' --storage file --defaults
+        fi
+      '';
     };
     "clean:bin" = {
       # pnpm installs dynamically linked binaries there,

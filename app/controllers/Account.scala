@@ -51,6 +51,7 @@ final class Account(
               .so: (resource, text) =>
                 env.report.api.autoCommFlag(lila.report.Suspect(me).id, resource, text)
             _ <- env.user.repo.setProfile(me, profile)
+            _ = lila.common.Bus.pub(lila.core.user.ProfileUpdate(me.value, profile))
             flairForm = env.user.forms.flair(asMod = isGranted(_.LichessTeam))
             _ <- bindForm(flairForm)(_ => funit, env.user.repo.setFlair(me, _))
             res <- negotiate(

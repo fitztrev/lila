@@ -44,6 +44,9 @@ trait SignupFormFields:
 opaque type FingerHash = String
 object FingerHash extends OpaqueString[FingerHash]
 
+// published as soon as the account exists, before email confirmation or any security checks
+case class UserCreated(user: User)
+
 case class UserSignup(
     user: User,
     email: EmailAddress,

@@ -44,7 +44,7 @@ case class Team(
 
   def light = LightTeam(id, name, flair)
 
-  def data = TeamData(id, name, description, nbMembers, createdBy)
+  def data = TeamData(id, name, description, nbMembers, createdBy, intro, descPrivate)
 
   def daysOld = daysBetween(createdAt, nowInstant)
 
