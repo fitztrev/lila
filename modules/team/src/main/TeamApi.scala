@@ -97,7 +97,7 @@ final class TeamApi(
     team
 
   def update(old: Team, edit: TeamEdit)(using me: Me): Fu[String] =
-    update:
+    update(
       old.copy(
         password = edit.password,
         intro = edit.intro,
@@ -109,9 +109,11 @@ final class TeamApi(
         hideMembers = Some(edit.hideMembers),
         flair = edit.flair,
         prizeClaimant = edit.prizeClaimant
-      )
+      ),
+      previous = old
+    )
 
-  def update(team: Team)(using me: Me): Fu[String] =
+  def update(team: Team, previous: Team)(using me: Me): Fu[String] =
     import reactivemongo.api.bson.*
     for
       blocklist <- blocklist.get(team)
@@ -120,7 +122,7 @@ final class TeamApi(
     yield
       cached.forumAccess.invalidate(team.id)
       cached.lightCache.invalidate(team.id)
-      Bus.pub(TeamUpdate(team.data, byMod = !isLeader))
+      Bus.pub(TeamUpdate(team.data, previous.data.some, byMod = !isLeader))
       team.automodText
 
   def mine(using me: MyId): Fu[List[Team.WithMyLeadership]] =
@@ -357,7 +359,7 @@ final class TeamApi(
           yield ()
         else
           for _ <- teamRepo.enable(team)
-          yield Bus.pub(TeamUpdate(team.data, byMod = Granter(_.ManageTeam)))
+          yield Bus.pub(TeamUpdate(team.data, previous = none, byMod = Granter(_.ManageTeam)))
       else memberRepo.setPerms(team.id, me, Set.empty)
 
   def invalidateTeamIdsOfMembers(team: TeamId): Funit =

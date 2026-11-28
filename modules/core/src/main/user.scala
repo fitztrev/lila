@@ -183,6 +183,9 @@ object user:
 
   case class SetKidMode(user: User)
 
+  // user is as it was before the update, so user.profile holds the previous profile
+  case class ProfileUpdate(user: User, profile: Profile)
+
   trait UserApi:
     def byId[U: UserIdOf](u: U): Fu[Option[User]]
     def enabledById[U: UserIdOf](u: U): Fu[Option[User]]

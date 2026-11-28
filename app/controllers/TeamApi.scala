@@ -99,7 +99,7 @@ final class TeamApi(env: Env, apiC: => Api) extends LilaController(env):
             form => fuccess(ApiResult.ClientError(form.errors.flatMap(_.messages).mkString("\n"))),
             v =>
               for
-                automodText <- api.update(change.update(v)(team))
+                automodText <- api.update(change.update(v)(team), previous = team)
                 url = routes.Team.show(team.id).url
                 _ <- env.memo.picfitApi.addRef(Markdown(automodText), s"team:${team.id}", url.some)
               yield

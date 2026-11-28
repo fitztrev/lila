@@ -129,6 +129,7 @@ final class Signup(
                                 )
                                 .orFail(s"No user could be created for ${data.username}")
                                 .addEffect: user =>
+                                  lila.common.Bus.pub(lila.core.security.UserCreated(user))
                                   monitor(
                                     data,
                                     mustConfirm,

@@ -11,7 +11,8 @@ final class ShutupApi(
     gameRepo: lila.core.game.GameRepo,
     userApi: lila.core.user.UserApi,
     relationApi: lila.core.relation.RelationApi,
-    reportApi: lila.core.report.ReportApi
+    reportApi: lila.core.report.ReportApi,
+    nats: NatsPublisher
 )(using Executor)
     extends lila.core.shutup.ShutupApi:
 
@@ -28,34 +29,71 @@ final class ShutupApi(
       .map:
         ~_.flatMap(_.getAsOpt[List[PublicLine]]("pub"))
 
-  def teamForumMessage(userId: UserId, text: String) = record(userId, text, TextType.TeamForumMessage)
+  def teamForumMessage(userId: UserId, text: String) =
+    publishAndRecord(userId, text, TextType.TeamForumMessage, none)
+
   def publicText(userId: UserId, text: String, source: PublicSource) =
-    record(userId, text, TextType.of(source), source.some)
+    publishAndRecord(userId, text, TextType.of(source), source.some)
 
   def privateChat(chatId: String, userId: UserId, text: String) =
     gameRepo
       .getSourceAndUserIds(GameId(chatId))
-      .flatMap:
-        case (source, _) if source.has(lila.core.game.Source.Friend) => funit // ignore challenges
-        case (_, userIds) =>
-          record(userId, text, TextType.PrivateChat, none, userIds.find(userId !=))
+      .flatMap: (source, userIds) =>
+        val toUserId = userIds.find(userId !=)
+        nats.comm(userId, text, TextType.PrivateChat, none, toUserId)
+        if source.has(lila.core.game.Source.Friend)
+        then funit // ignore challenges
+        else record(userId, text, TextType.PrivateChat, none, toUserId)
 
   def privateMessage(userId: UserId, toUserId: UserId, text: String) =
-    record(userId, text, TextType.PrivateMessage, none, toUserId.some)
+    val isTroll = userApi.isTroll(userId) // runs alongside the follow lookups
+    relationApi
+      .fetchRelations(userId, toUserId)
+      .flatMap: rels =>
+        val recipientFollowsSender = rels.in.exists(_.isFollow)
+        nats.comm(
+          userId,
+          text,
+          TextType.PrivateMessage,
+          none,
+          toUserId.some,
+          senderFollowsRecipient = rels.out.exists(_.isFollow).some,
+          recipientFollowsSender = recipientFollowsSender.some
+        )
+        record(
+          userId,
+          text,
+          TextType.PrivateMessage,
+          none,
+          toUserId.some,
+          recipientFollowsSender.some,
+          isTroll.some
+        )
+
+  private def publishAndRecord(
+      userId: UserId,
+      text: String,
+      textType: TextType,
+      source: Option[PublicSource]
+  ): Funit =
+    nats.comm(userId, text, textType, source, none)
+    record(userId, text, textType, source)
 
   private def record(
       userId: UserId,
       text: String,
       textType: TextType,
-      source: Option[PublicSource] = None,
-      toUserId: Option[UserId] = None
+      source: Option[PublicSource],
+      toUserId: Option[UserId] = None,
+      recipientFollowsSender: Option[Boolean] = None, // when already known, saves a lookup
+      isTroll: Option[Fu[Boolean]] = None // when already started, saves waiting on it
   ): Funit =
-    userApi
-      .isTroll(userId)
+    isTroll
+      .getOrElse(userApi.isTroll(userId))
       .not
       .flatMapz:
-        toUserId
-          .so(relationApi.fetchFollows(_, userId))
+        recipientFollowsSender
+          .fold(toUserId.so(relationApi.fetchFollows(_, userId)))(fuccess)
           .not
           .flatMapz:
             for
