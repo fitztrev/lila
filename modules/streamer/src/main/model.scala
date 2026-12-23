@@ -80,16 +80,6 @@ case class Streamer(
 
   def isListed = listed.value && approval.granted
 
-  def unapproved = copy(approval = approval.copy(granted = false))
-
-  def toUpdate = lila.core.streamer.StreamerUpdate(
-    userId = userId,
-    approved = approval.granted,
-    tier = approval.tier,
-    youtube = youtube.map(_.channelId),
-    twitch = twitch.map(t => lila.core.streamer.TwitchChannel(t.id.value, t.login.value))
-  )
-
   def completeEnough = {
     twitch.isDefined || youtube.isDefined
   } && name.value.length > 2 && hasPicture

@@ -59,7 +59,6 @@ final class StreamerApi(
       .update(streamer)
       .map: _ =>
         asMod.option:
-          publishUpdate(streamer)
           cache.listedIds.invalidateUnit()
           streamer.youtube.foreach(tuber => ytApi.channelSubscribe(tuber.channelId, true))
           modChange(prev, streamer)
@@ -74,23 +73,9 @@ final class StreamerApi(
 
   def demote(userId: UserId): Funit =
     for
-      demoted <- repo.demote(userId)
-      _ = demoted.foreach(publishUpdate)
+      _ <- repo.demote(userId)
       _ <- pubsubSubscribe(userId, false)
     yield ()
-
-  private[streamer] def autoDemoteFakes: Funit =
-    repo.autoDemoteFakes.map(_.foreach(s => publishUpdate(s.unapproved)))
-
-  def delete(user: User): Funit =
-    repo.delete(user).map(_.filter(_.approval.granted).foreach(s => publishUpdate(s.unapproved)))
-
-  private def publishUpdate(streamer: Streamer): Unit =
-    lila.common.Bus.pub(streamer.toUpdate)
-
-  // channels only matter once approved
-  private def publishChannels(streamer: Streamer): Unit =
-    if streamer.approval.granted then publishUpdate(streamer)
 
   def pubsubSubscribe(userId: UserId, subscribe: Boolean): Funit =
     repo
@@ -103,29 +88,16 @@ final class StreamerApi(
     for _ <- repo.oauth.unlink(streamer, platform)
     yield
       cache.listedIds.invalidateUnit()
-      publishChannels:
-        if platform == "youtube" then streamer.copy(youtube = none) else streamer.copy(twitch = none)
       if platform == "youtube" then streamer.youtube.foreach(tuber => ytSubscribe(tuber.channelId, false))
 
-  def oauthLinkTwitch(streamer: Streamer, twitch: Streamer.Twitch): Fu[Url] =
-    for losers <- repo.oauth.linkTwitch(streamer, twitch)
-    yield
-      losers.foreach(s => publishChannels(s.copy(twitch = none)))
-      publishChannels(streamer.copy(twitch = twitch.some))
-      twitch.fullUrl
-
   def oauthLinkYoutube(streamer: Streamer, channelId: String): Fu[Url] =
-    val youtube =
-      streamer.youtube.fold(Streamer.Youtube(channelId, none, none))(_.copy(channelId = channelId))
-    for losers <- repo.oauth.linkYoutube(streamer, youtube)
+    for url <- repo.oauth.linkYoutube(streamer, channelId)
     yield
-      losers.foreach(s => publishChannels(s.copy(youtube = none)))
-      publishChannels(streamer.copy(youtube = youtube.some))
       cache.listedIds.invalidateUnit()
       streamer.youtube.map(_.channelId).filter(_ != channelId).foreach(ytSubscribe(_, false))
       // approved streamers need the websub subscription now, not at the next periodic subscribeAll
       if streamer.approval.granted then ytSubscribe(channelId, true)
-      youtube.fullUrl
+      url
 
   private def ytSubscribe(channelId: String, subscribe: Boolean): Unit =
     ytApi.channelSubscribe(channelId, subscribe).logFailure(lila.log("streamer.youtube"))
@@ -143,7 +115,7 @@ final class StreamerApi(
     picfitApi
       .uploadFile(picture, userId = by.id, s"streamer:${s.id}".some, requestAutomod = false)
       .flatMap: pic =>
-        repo.withColl(coll => coll.update.one(bid(s.id), set("picture" -> pic.id))).void
+        repo.withColl(coll => coll.update.one(bid(s.id), set("picture" -> pic.id))) >> repo.publish(s.id)
 
   private def modChange(prev: Streamer, current: Streamer): Streamer.ModChange =
     val (prevRequested, prevGranted, currRequested, currGranted) =

@@ -24,6 +24,7 @@ object JSON:
     case BSONDouble(value) => JsNumber(value)
     case BSONInteger(value) => JsNumber(value)
     case BSONBoolean(value) => JsBoolean(value)
+    case BSONDateTime(value) => JsNumber(value)
     case obj: BSONDocument => jval(obj)
     case BSONArray(values) => JsArray(values.map(jval))
     case v => JsString(v.toString)

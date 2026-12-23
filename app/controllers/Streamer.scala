@@ -194,7 +194,7 @@ final class Streamer(env: Env, apiC: => Api) extends LilaController(env):
           val redirectUri = routeUrl(routes.Streamer.oauthTwitchRedirect)
           for
             twitchUser <- oauth.twitchUser(code, redirectUri)
-            result <- api.oauthLinkTwitch(streamer, twitchUser)
+            result <- env.streamer.repo.oauth.linkTwitch(streamer, twitchUser)
           yield Ok
             .snip(views.streamer.oauth(oauth.popupJson("twitch", Left(result))))
             .discardingCookies(oauth.cookie.unset("twitch"))

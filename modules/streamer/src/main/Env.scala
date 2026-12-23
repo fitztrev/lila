@@ -100,7 +100,7 @@ final class Env(
       fuccess(twitchApi.debugLives)
 
   scheduler.scheduleWithFixedDelay(1.hour, 1.day): () =>
-    api.autoDemoteFakes
+    repo.autoDemoteFakes
 
   scheduler.scheduleWithFixedDelay(21.minutes, 8.days): () =>
     ytApi.subscribeAll

@@ -9,7 +9,6 @@ import play.api.libs.json.{ JsObject, Json }
 
 import lila.common.Json.given
 import lila.core.chat.PublicSource
-import lila.core.streamer.StreamerUpdate
 import lila.core.team.TeamData
 
 final private class NatsPublisher(config: NatsPublisher.Config)(using Executor):
@@ -148,15 +147,7 @@ final private class NatsPublisher(config: NatsPublisher.Config)(using Executor):
         "changed" -> changed
       ) ++ JsObject(teamFields.flatMap((name, get) => get(team).map(name -> Json.toJson(_))))
 
-  def streamer(s: StreamerUpdate): Unit =
-    publish(subject.streamer):
-      Json.obj(
-        "userId" -> s.userId,
-        "approved" -> s.approved,
-        "tier" -> s.tier,
-        "youtube" -> s.youtube,
-        "twitch" -> s.twitch.map(t => Json.obj("id" -> t.id, "login" -> t.login))
-      )
+  def streamer(doc: JsObject): Unit = publish(subject.streamer)(doc)
 
   // the event is only built when it's actually sent or logged
   private def publish(subject: String)(event: => JsObject): Unit =
