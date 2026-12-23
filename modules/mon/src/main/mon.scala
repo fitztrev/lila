@@ -424,7 +424,7 @@ object shutup:
   def analyzer = timer("shutup.analyzer.time").withoutTags()
 object nats:
   def publish(subject: String) = counter("nats.publish").withTag("subject", subject)
-  def dropped(reason: "full" | "failed" | "offline") = counter("nats.dropped").withTag("reason", reason)
+  def dropped(reason: "full" | "failed") = counter("nats.dropped").withTag("reason", reason)
 object tv:
   object selector:
     def candidates(channel: String) = histogram("tv.selector.candidates").withTag("channel", channel)
