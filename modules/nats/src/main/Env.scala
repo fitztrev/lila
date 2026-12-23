@@ -9,9 +9,12 @@ import lila.common.{ Bus, Lilakka }
 final class Env(
     appConfig: Configuration,
     shutdown: org.apache.pekko.actor.CoordinatedShutdown
-)(using Executor):
+)(using ec: Executor, scheduler: Scheduler):
 
   private val publisher = NatsPublisher(appConfig.get[String]("nats.url"))
+
+  scheduler.scheduleWithFixedDelay(10.seconds, 10.seconds): () =>
+    publisher.monitor()
 
   Lilakka.shutdown(shutdown, _.PhaseServiceStop, "Closing the NATS connection"): () =>
     fuccess(publisher.close())

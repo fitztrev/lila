@@ -15,11 +15,16 @@ final private class NatsPublisher(url: String)(using Executor):
   private val errorListener = new ErrorListener:
     override def messageDiscarded(conn: Connection, msg: Message): Unit =
       lila.mon.nats.dropped("full").increment()
-    override def errorOccurred(conn: Connection, error: String): Unit = warn(s"error: $error")
-    override def exceptionOccurred(conn: Connection, e: Exception): Unit = warn(s"exception: ${e.getMessage}")
+    override def errorOccurred(conn: Connection, error: String): Unit =
+      lila.mon.nats.error("server").increment()
+      warn(s"error: $error")
+    override def exceptionOccurred(conn: Connection, e: Exception): Unit =
+      lila.mon.nats.error("client").increment()
+      warn(s"exception: ${e.getMessage}")
 
   private val connectionListener: ConnectionListener = (conn, event) =>
     connection = conn.some
+    lila.mon.nats.event(event.name.toLowerCase).increment()
     if logOnce(event.toString) then logger.info(event.toString)
 
   private lazy val options = Options
@@ -50,6 +55,11 @@ final private class NatsPublisher(url: String)(using Executor):
             warn(s"publish to $subject failed: ${e.getMessage}")
       case None =>
         logger.debug(s"[$subject] $payload")
+
+  def monitor(): Unit =
+    connection.foreach: conn =>
+      lila.mon.nats.connected.update(if conn.getStatus == Connection.Status.CONNECTED then 1 else 0)
+      lila.mon.nats.queueSize.update(conn.outgoingPendingMessageCount.toDouble)
 
   def close(): Unit =
     connection.foreach: conn =>

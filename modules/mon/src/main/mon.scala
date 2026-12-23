@@ -425,6 +425,10 @@ object shutup:
 object nats:
   def publish(subject: String) = counter("nats.publish").withTag("subject", subject)
   def dropped(reason: "full" | "failed") = counter("nats.dropped").withTag("reason", reason)
+  def event(name: String) = counter("nats.event").withTag("event", name)
+  def error(by: "server" | "client") = counter("nats.error").withTag("by", by)
+  val connected = gauge("nats.connected").withoutTags()
+  val queueSize = gauge("nats.queueSize").withoutTags()
 object tv:
   object selector:
     def candidates(channel: String) = histogram("tv.selector.candidates").withTag("channel", channel)
