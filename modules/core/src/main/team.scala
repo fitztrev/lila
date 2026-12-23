@@ -58,8 +58,7 @@ case class TeamData(
     descPrivate: Option[Markdown] = None
 )
 case class TeamCreate(team: TeamData)
-// previous is the team before the update, when known
-case class TeamUpdate(team: TeamData, previous: Option[TeamData], byMod: Boolean)(using val me: MyId)
+case class TeamUpdate(team: TeamData, byMod: Boolean)(using val me: MyId)
 case class JoinTeam(id: TeamId, userId: UserId)
 case class IsLeaderOf(leaderId: UserId, memberId: UserId, promise: Promise[Boolean])
 case class IsLeaderWithCommPerm(id: TeamId, userId: UserId, promise: Promise[Boolean])

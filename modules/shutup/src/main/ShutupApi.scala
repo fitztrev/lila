@@ -35,94 +35,89 @@ final class ShutupApi(
   def publicText(userId: UserId, text: String, source: PublicSource) =
     publishAndRecord(userId, text, TextType.of(source), source.some)
 
-  def privateChat(chatId: String, userId: UserId, text: String) =
-    gameRepo
-      .getSourceAndUserIds(GameId(chatId))
-      .flatMap: (source, userIds) =>
-        val toUserId = userIds.find(userId !=)
-        nats.comm(userId, text, TextType.PrivateChat, none, toUserId)
-        if source.has(lila.core.game.Source.Friend)
-        then funit // ignore challenges
-        else record(userId, text, TextType.PrivateChat, none, toUserId)
-
-  def privateMessage(userId: UserId, toUserId: UserId, text: String) =
-    val isTroll = userApi.isTroll(userId) // runs alongside the follow lookups
-    relationApi
-      .fetchRelations(userId, toUserId)
-      .flatMap: rels =>
-        val recipientFollowsSender = rels.in.exists(_.isFollow)
-        nats.comm(
-          userId,
-          text,
-          TextType.PrivateMessage,
-          none,
-          toUserId.some,
-          senderFollowsRecipient = rels.out.exists(_.isFollow).some,
-          recipientFollowsSender = recipientFollowsSender.some
-        )
-        record(
-          userId,
-          text,
-          TextType.PrivateMessage,
-          none,
-          toUserId.some,
-          recipientFollowsSender.some,
-          isTroll.some
-        )
-
   private def publishAndRecord(
       userId: UserId,
       text: String,
       textType: TextType,
       source: Option[PublicSource]
   ): Funit =
-    nats.comm(userId, text, textType, source, none)
-    record(userId, text, textType, source)
+    for
+      marks <- userApi.getMarks(userId)
+      _ = nats.comm(userId, marks, text, textType, source)
+      _ <- marks.troll.not.so(record(userId, text, textType, source))
+    yield ()
+
+  def privateChat(chatId: String, userId: UserId, text: String) =
+    for
+      ((source, userIds), marks) <- gameRepo
+        .getSourceAndUserIds(GameId(chatId))
+        .zip(userApi.getMarks(userId))
+      toUserId = userIds.find(userId !=)
+      _ = nats.comm(userId, marks, text, TextType.PrivateChat, toUserId = toUserId)
+      isChallenge = source.has(lila.core.game.Source.Friend)
+      ignore <-
+        if marks.troll || isChallenge then fuTrue
+        else toUserId.so(relationApi.fetchFollows(_, userId))
+      _ <- ignore.not.so(record(userId, text, TextType.PrivateChat, none))
+    yield ()
+
+  def privateMessage(
+      userId: UserId,
+      toUserId: UserId,
+      text: String,
+      verdict: String,
+      multi: Boolean,
+      analyse: Boolean
+  ) =
+    for
+      (rels, marks) <- relationApi.fetchRelations(userId, toUserId).zip(userApi.getMarks(userId))
+      _ = nats.comm(
+        userId,
+        marks,
+        text,
+        TextType.PrivateMessage,
+        toUserId = toUserId.some,
+        relations = rels.some,
+        verdict = verdict.some,
+        multi = multi
+      )
+      ignore = !analyse || marks.troll || rels.in.exists(_.isFollow)
+      _ <- ignore.not.so(record(userId, text, TextType.PrivateMessage, none))
+    yield ()
 
   private def record(
       userId: UserId,
       text: String,
       textType: TextType,
-      source: Option[PublicSource],
-      toUserId: Option[UserId] = None,
-      recipientFollowsSender: Option[Boolean] = None, // when already known, saves a lookup
-      isTroll: Option[Fu[Boolean]] = None // when already started, saves waiting on it
+      source: Option[PublicSource]
   ): Funit =
-    isTroll
-      .getOrElse(userApi.isTroll(userId))
-      .not
-      .flatMapz:
-        recipientFollowsSender
-          .fold(toUserId.so(relationApi.fetchFollows(_, userId)))(fuccess)
-          .not
-          .flatMapz:
-            for
-              analysed <- Analyser(text).removeEngineIfBot(userApi.isBot(userId))
-              pushPublicLine = source.ifTrue(analysed.badWords.nonEmpty).so { source =>
-                bdoc(
-                  "pub" -> bdoc(
-                    "$each" -> List(lila.shutup.PublicLine.make(text, source)),
-                    "$slice" -> -20
-                  )
-                )
-              }
-              res <- coll.findAndUpdateSimplified[UserRecord](
-                selector = bid(userId),
-                update = push:
-                  bdoc(
-                    textType.key -> bdoc(
-                      "$each" -> List(BSONDouble(analysed.ratio)),
-                      "$slice" -> -textType.rotation
-                    )
-                  ) ++ pushPublicLine
-                ,
-                fetchNewObject = true,
-                upsert = true
-              )
-              _ <- res match
-                case None => fufail(s"can't find user record for $userId")
-                case Some(userRecord) => legiferate(userRecord, analysed)
-            yield ()
+    for
+      analysed <- Analyser(text).removeEngineIfBot(userApi.isBot(userId))
+      pushPublicLine = source.ifTrue(analysed.badWords.nonEmpty).so { source =>
+        bdoc(
+          "pub" -> bdoc(
+            "$each" -> List(lila.shutup.PublicLine.make(text, source)),
+            "$slice" -> -20
+          )
+        )
+      }
+      res <- coll.findAndUpdateSimplified[UserRecord](
+        selector = bid(userId),
+        update = push:
+          bdoc(
+            textType.key -> bdoc(
+              "$each" -> List(BSONDouble(analysed.ratio)),
+              "$slice" -> -textType.rotation
+            )
+          ) ++ pushPublicLine
+        ,
+        fetchNewObject = true,
+        upsert = true
+      )
+      _ <- res match
+        case None => fufail(s"can't find user record for $userId")
+        case Some(userRecord) => legiferate(userRecord, analysed)
+    yield ()
 
   private def legiferate(userRecord: UserRecord, analysed: TextAnalysis): Funit =
     (analysed.critical || userRecord.reports.exists(_.unacceptable)).so:

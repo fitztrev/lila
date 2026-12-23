@@ -8,7 +8,15 @@ case class PublicLine(text: String, from: PublicSource, date: Instant)
 
 trait ShutupApi:
   def publicText(userId: UserId, text: String, source: PublicSource): Funit
-  def privateMessage(userId: UserId, toUserId: UserId, text: String): Funit
+  // verdict is what the inbox security decided. Only messages to analyse count towards comm reports.
+  def privateMessage(
+      userId: UserId,
+      toUserId: UserId,
+      text: String,
+      verdict: String,
+      multi: Boolean,
+      analyse: Boolean
+  ): Funit
   def privateChat(chatId: String, userId: UserId, text: String): Funit
   def teamForumMessage(userId: UserId, text: String): Funit
 

@@ -103,7 +103,7 @@ in
   env = {
     pnpm_config_pm_on_fail = "error";
     REDIS_URI = "redis://127.0.0.1:${toString config.processes.redis.ports.main.value}";
-    # read by the `nats` CLI
+    # read by lila and the `nats` CLI
     NATS_URL = "nats://127.0.0.1:${toString config.processes.nats.ports.main.value}";
   };
 
@@ -159,7 +159,6 @@ in
           "kamon.enabled" = "true";
           "kamon.modules.influxdb.enabled" = "no";
           "kamon.metric.tick-interval" = "10s";
-          "nats.url" = config.env.NATS_URL;
         };
       };
     };

@@ -183,7 +183,7 @@ object user:
 
   case class SetKidMode(user: User)
 
-  // user is as it was before the update, so user.profile holds the previous profile
+  // user is as it was before the update
   case class ProfileUpdate(user: User, profile: Profile)
 
   trait UserApi:
@@ -204,6 +204,7 @@ object user:
     def langOf(id: UserId): Fu[Option[LangTag]]
     def isKid[U: UserIdOf](id: U): Fu[KidMode]
     def isTroll(id: UserId): Fu[Boolean]
+    def getMarks(id: UserId): Fu[UserMarks]
     def isBot(id: UserId): Fu[Boolean]
     def filterExists(ids: Set[UserId]): Fu[List[UserId]]
     def filterClosedOrInactiveIds(since: Instant)(ids: Iterable[UserId]): Fu[List[UserId]]

@@ -37,6 +37,7 @@ final class UserApi(userRepo: UserRepo, perfsRepo: UserPerfsRepo, cacheApi: Cach
     langOf,
     isBot,
     isTroll,
+    getMarks,
     isManaged,
     filterDisabled,
     countEngines,

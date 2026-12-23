@@ -3,7 +3,7 @@ package lila.shutup
 import com.softwaremill.macwire.*
 import play.api.Configuration
 
-import lila.common.Lilakka
+import lila.common.{ Bus, Lilakka }
 import lila.core.config.*
 
 @Module
@@ -28,10 +28,10 @@ final class Env(
   Lilakka.shutdown(shutdown, _.PhaseBeforeServiceUnbind, "Close NATS moderation connection"): () =>
     fuccess(nats.close())
 
-  lila.common.Bus.sub[lila.core.security.UserCreated](c => nats.signup(c.user))
-  lila.common.Bus.sub[lila.core.user.ProfileUpdate](u => nats.profile(u.user, u.profile))
-  lila.common.Bus.sub[lila.core.team.TeamCreate](c => nats.teamCreate(c.team))
-  lila.common.Bus.sub[lila.core.team.TeamUpdate](u => nats.teamUpdate(u.team, u.previous, u.me, u.byMod))
-  lila.common.Bus.sub[lila.core.streamer.StreamerUpdate](s => nats.streamer(s.doc))
+  Bus.sub[lila.core.security.UserCreated](c => nats.signup(c.user))
+  Bus.sub[lila.core.user.ProfileUpdate](u => nats.profile(u.user, u.profile))
+  Bus.sub[lila.core.team.TeamCreate](c => nats.teamCreate(c.team))
+  Bus.sub[lila.core.team.TeamUpdate](u => nats.teamUpdate(u.team, u.me, u.byMod))
+  Bus.sub[lila.core.misc.streamer.StreamerUpdate](s => nats.streamer(s.doc))
 
   val api = wire[ShutupApi]

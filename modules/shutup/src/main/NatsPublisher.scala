@@ -1,15 +1,16 @@
 package lila.shutup
 
-import io.nats.client.{ Connection, ErrorListener, Message, Nats, Options }
+import io.nats.client.{ Connection, ConnectionListener, ErrorListener, Message, Nats, Options }
 import java.nio.charset.StandardCharsets.UTF_8
 import java.time.Duration
-import java.util.concurrent.{ Executors, TimeUnit }
 import play.api.ConfigLoader
 import play.api.libs.json.{ JsObject, Json }
 
 import lila.common.Json.given
 import lila.core.chat.PublicSource
+import lila.core.relation.Relations
 import lila.core.team.TeamData
+import lila.core.user.{ Profile, User, UserMarks }
 
 final private class NatsPublisher(config: NatsPublisher.Config)(using Executor):
 
@@ -18,17 +19,15 @@ final private class NatsPublisher(config: NatsPublisher.Config)(using Executor):
   private lazy val logger = lila.log("nats")
 
   // jnats reports every failed connection attempt: log each distinct problem once a minute at most
-  private val logOnce = scalalib.cache.OnceEvery[String](1.minute)
+  private val logOnce = scalalib.cache.OnceEvery.hashCode[String](1.minute)
   private def warn(msg: String) = if logOnce(msg) then logger.warn(msg)
 
   // unconfigured (local dev by default): publish() then just logs instead of connecting
   private val enabled = config.url.nonEmpty
 
-  // set once the first connection succeeds, and kept through later disconnects,
-  // so jnats buffers publishes until it reconnects.
-  // Events published before the first successful connection are dropped.
+  // handed over by the connection listener, even while the server is still unreachable.
+  // jnats then buffers what we publish until it's connected.
   @volatile private var connection: Option[Connection] = None
-  @volatile private var closed = false
 
   private val errorListener = new ErrorListener:
     override def messageDiscarded(conn: Connection, msg: Message): Unit =
@@ -36,107 +35,73 @@ final private class NatsPublisher(config: NatsPublisher.Config)(using Executor):
     override def errorOccurred(conn: Connection, error: String): Unit = warn(s"error: $error")
     override def exceptionOccurred(conn: Connection, e: Exception): Unit = warn(s"exception: ${e.getMessage}")
 
+  private val connectionListener: ConnectionListener = (conn, event) =>
+    connection = conn.some
+    if logOnce(event.toString) then logger.info(s"$event ${config.url}")
+
   private lazy val options = Options
     .builder()
     .server(config.url)
     .connectionName("lila")
     .connectionTimeout(Duration.ofSeconds(2))
-    .maxReconnects(-1) // once connected, jnats reconnects forever, buffering messages in the meantime
+    .maxReconnects(-1)
     // moderation is out-of-band: never block the publishing thread on a full queue, drop instead
     .maxMessagesInOutgoingQueue(20_000)
     .discardMessagesWhenOutgoingQueueFull()
-    .connectionListener((_, event) => logger.info(s"$event ${config.url}"))
+    .connectionListener(connectionListener)
     .errorListener(errorListener)
     .build()
 
-  // the first connection uses our own retry loop, so that close() can stop it
-  private lazy val connector = Executors.newSingleThreadScheduledExecutor: runnable =>
-    val thread = Thread(runnable, "nats-connect")
-    thread.setDaemon(true)
-    thread
-
-  private def connect(): Unit =
-    try
-      val conn = Nats.connect(options)
-      synchronized:
-        if closed then conn.close() else connection = conn.some
-    catch
-      case e: Exception =>
-        warn(s"can't connect to ${config.url}: ${e.getMessage}")
-        if !closed then
-          try connector.schedule((() => connect()): Runnable, 5, TimeUnit.SECONDS)
-          catch case _: java.util.concurrent.RejectedExecutionException => () // closed meanwhile
-
-  if enabled then connector.execute(() => connect())
+  // keeps trying until the server is reachable
+  if enabled then Nats.connectAsynchronously(options, true)
 
   def comm(
       userId: UserId,
+      marks: UserMarks,
       text: String,
       textType: TextType,
-      source: Option[PublicSource],
-      toUserId: Option[UserId],
-      senderFollowsRecipient: Option[Boolean] = None,
-      recipientFollowsSender: Option[Boolean] = None
+      source: Option[PublicSource] = None,
+      toUserId: Option[UserId] = None,
+      relations: Option[Relations] = None, // of the sender, with the recipient
+      verdict: Option[String] = None, // of the inbox security
+      multi: Boolean = false // sent to many recipients
   ): Unit =
     publish(subject.comms(textType)):
-      Json
-        .obj(
-          "userId" -> userId,
-          "text" -> text,
-          "textType" -> textType.key,
-          "sourceType" -> source.map(_.typeName),
-          "sourceId" -> source.map(_.resourceId.value),
-          "toUserId" -> toUserId,
-          "senderFollowsRecipient" -> senderFollowsRecipient,
-          "recipientFollowsSender" -> recipientFollowsSender
-        )
+      Json.obj(
+        "userId" -> userId,
+        "marks" -> marks.value.map(_.key),
+        "text" -> text,
+        "textType" -> textType.key,
+        "sourceType" -> source.map(_.typeName),
+        "sourceId" -> source.map(_.resourceId.value),
+        "toUserId" -> toUserId,
+        "senderFollowsRecipient" -> relations.map(_.out.exists(_.isFollow)),
+        "recipientFollowsSender" -> relations.map(_.in.exists(_.isFollow)),
+        "verdict" -> verdict,
+        "multi" -> multi
+      )
 
-  def signup(user: lila.core.user.User): Unit =
+  def signup(user: User): Unit =
     publish(subject.signup)(Json.obj("userId" -> user.id, "username" -> user.username))
 
-  // only when a free-text field changed: ratings or flag edits alone aren't published
-  def profile(user: lila.core.user.User, profile: lila.core.user.Profile): Unit =
-    val previous = user.profileOrDefault
-    val fields = List[(String, lila.core.user.Profile => Option[String])](
-      "bio" -> (_.bio),
-      "realName" -> (_.realName.map(_.value)),
-      "location" -> (_.location),
-      "links" -> (_.links)
-    )
-    val changed = fields.collect { case (name, get) if get(previous) != get(profile) => name }
-    if changed.nonEmpty then
-      publish(subject.profile):
-        Json.obj(
-          "userId" -> user.id,
-          "username" -> user.username,
-          "marks" -> user.marks.value.map(_.key),
-          "changed" -> changed,
-          "flag" -> profile.flag
-        ) ++ JsObject(fields.flatMap((name, get) => get(profile).map(name -> Json.toJson(_))))
+  def profile(user: User, profile: Profile): Unit =
+    publish(subject.profile):
+      Json.obj(
+        "userId" -> user.id,
+        "username" -> user.username,
+        "marks" -> user.marks.value.map(_.key),
+        "bio" -> profile.bio,
+        "realName" -> profile.realName,
+        "location" -> profile.location,
+        "links" -> profile.links,
+        "flag" -> profile.flag
+      )
 
-  def teamCreate(team: TeamData): Unit =
-    publishTeam(team, "create", by = team.userId, byMod = false, changed = none)
+  def teamCreate(team: TeamData): Unit = publishTeam(team, "create", by = team.userId, byMod = false)
 
-  // only when a text field changed; with no previous version (team re-enabled), the full text is sent
-  def teamUpdate(team: TeamData, previous: Option[TeamData], by: UserId, byMod: Boolean): Unit =
-    val changed = previous.map: prev =>
-      teamFields.collect { case (name, get) if get(prev) != get(team) => name }
-    if changed.forall(_.nonEmpty) then publishTeam(team, "update", by, byMod, changed)
+  def teamUpdate(team: TeamData, by: UserId, byMod: Boolean): Unit = publishTeam(team, "update", by, byMod)
 
-  private val teamFields = List[(String, TeamData => Option[String])](
-    "name" -> (_.name.some),
-    "intro" -> (_.intro),
-    "description" -> (_.description.value.some),
-    "descPrivate" -> (_.descPrivate.map(_.value))
-  )
-
-  private def publishTeam(
-      team: TeamData,
-      action: String,
-      by: UserId,
-      byMod: Boolean,
-      changed: Option[List[String]]
-  ): Unit =
+  private def publishTeam(team: TeamData, action: String, by: UserId, byMod: Boolean): Unit =
     publish(subject.team):
       Json.obj(
         "teamId" -> team.id,
@@ -144,8 +109,11 @@ final private class NatsPublisher(config: NatsPublisher.Config)(using Executor):
         "by" -> by,
         "byMod" -> byMod,
         "createdBy" -> team.userId,
-        "changed" -> changed
-      ) ++ JsObject(teamFields.flatMap((name, get) => get(team).map(name -> Json.toJson(_))))
+        "name" -> team.name,
+        "intro" -> team.intro,
+        "description" -> team.description,
+        "descPrivate" -> team.descPrivate
+      )
 
   def streamer(doc: JsObject): Unit = publish(subject.streamer)(doc)
 
@@ -166,15 +134,10 @@ final private class NatsPublisher(config: NatsPublisher.Config)(using Executor):
         if logger.isDebugEnabled then logger.debug(s"[$subject] $payload")
 
   def close(): Unit =
-    val conn = synchronized:
-      closed = true
-      connection
-    if enabled then connector.shutdownNow()
-    conn.foreach: c =>
-      try
-        c.flush(Duration.ofSeconds(1))
-        c.close()
-      catch case e: Exception => logger.warn(s"close failed: ${e.getMessage}")
+    connection.foreach: conn =>
+      try conn.flush(Duration.ofSeconds(1))
+      catch case e: Exception => logger.warn(s"flush failed: ${e.getMessage}")
+      finally conn.close()
 
 private object NatsPublisher:
 

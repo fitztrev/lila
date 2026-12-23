@@ -10,7 +10,17 @@ import scalalib.model.{ Days, LangTag }
 import lila.core.LightUser
 import lila.core.email.NormalizedEmailAddress
 import lila.core.security.HashedPassword
-import lila.core.user.{ KidMode, Plan, PlayTime, Profile, RealName, RoleDbKey, TotpSecret, UserMark }
+import lila.core.user.{
+  KidMode,
+  Plan,
+  PlayTime,
+  Profile,
+  RealName,
+  RoleDbKey,
+  TotpSecret,
+  UserMark,
+  UserMarks
+}
 import lila.core.userId.UserSearch
 import lila.db.dsl.{ *, given }
 
@@ -289,6 +299,9 @@ final class UserRepo(c: Coll)(using Executor) extends lila.core.user.UserRepo(c)
     coll.distinct[UserId, Set]("_id", Some(inIds(ids.map(_.id)) ++ bdoc(F.kid -> true)))
 
   def isTroll(id: UserId): Fu[Boolean] = coll.exists(bid(id) ++ trollSelect(true))
+
+  def getMarks(id: UserId): Fu[UserMarks] =
+    coll.primitiveOne[UserMarks](bid(id), F.marks).dmap(~_)
 
   def isBot(id: UserId): Fu[Boolean] = coll.exists(bid(id) ++ botSelect(true))
 

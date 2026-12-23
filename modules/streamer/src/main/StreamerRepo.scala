@@ -5,6 +5,7 @@ import play.api.libs.json.JsObject
 import reactivemongo.api.bson.*
 import reactivemongo.pekkostream.cursorProducer
 
+import lila.core.id.ImageId
 import lila.db.dsl.{ *, given }
 import lila.memo.CacheApi.*
 
@@ -17,18 +18,16 @@ final class StreamerRepo(
 
   import BsonHandlers.given
 
-  private[streamer] def withColl[A](f: Coll => A): A = f(coll)
-
   def byId(id: Streamer.Id): Fu[Option[Streamer]] = coll.byId[Streamer](id)
   def byIds(ids: Iterable[Streamer.Id]): Fu[List[Streamer]] = coll.byIds[Streamer, Streamer.Id](ids)
 
   // Send the current documents to the moderation tools. Call it after every write,
   // except for the automatic ones that happen all the time: seenAt, liveAt, live video IDs.
-  private[streamer] def publish(ids: Streamer.Id*): Funit =
+  private def publish(ids: Streamer.Id*): Funit =
     import lila.db.JSON.given
     coll
       .list[JsObject](inIds(ids))
-      .map(_.foreach(doc => lila.common.Bus.pub(lila.core.streamer.StreamerUpdate(doc))))
+      .map(_.foreach(doc => lila.common.Bus.pub(lila.core.misc.streamer.StreamerUpdate(doc))))
 
   // demote first, so that the last published document isn't an approved one
   def delete(user: User): Funit =
@@ -132,6 +131,9 @@ final class StreamerRepo(
           )
         )
       .map(bulk.many(_))
+
+  private[streamer] def setPicture(id: Streamer.Id, picture: ImageId): Funit =
+    coll.update.one(bid(id), set("picture" -> picture)) >> publish(id)
 
   private[streamer] def setTwitchLogin(id: Streamer.Id, login: Twitch.TwitchLogin): Funit =
     coll.update.one(bid(id), set("twitch.login" -> login)) >> publish(id)
