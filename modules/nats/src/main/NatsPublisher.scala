@@ -7,8 +7,6 @@ import play.api.libs.json.{ JsNumber, JsObject, Json }
 
 final private class NatsPublisher(url: String)(using Executor):
 
-  import NatsPublisher.*
-
   private val logOnce = scalalib.cache.OnceEvery.hashCode[String](1.minute)
   private def warn(msg: String) = if logOnce(msg) then logger.warn(msg)
 
@@ -22,7 +20,7 @@ final private class NatsPublisher(url: String)(using Executor):
 
   private val connectionListener: ConnectionListener = (conn, event) =>
     connection = conn.some
-    if logOnce(event.toString) then logger.info(s"$event $url")
+    if logOnce(event.toString) then logger.info(event.toString)
 
   private lazy val options = Options
     .builder()
@@ -37,7 +35,7 @@ final private class NatsPublisher(url: String)(using Executor):
 
   if url.nonEmpty then Nats.connectAsynchronously(options, true)
 
-  def streamer(doc: JsObject): Unit = publish(subject.streamer)(doc)
+  def streamer(doc: JsObject): Unit = publish("lila.streamer")(doc)
 
   private def publish(subject: String)(event: => JsObject): Unit =
     def payload = Json.stringify(event + ("at" -> JsNumber(nowMillis)))
@@ -51,15 +49,10 @@ final private class NatsPublisher(url: String)(using Executor):
             lila.mon.nats.dropped("failed").increment()
             warn(s"publish to $subject failed: ${e.getMessage}")
       case None =>
-        if logger.isDebugEnabled then logger.debug(s"[$subject] $payload")
+        logger.debug(s"[$subject] $payload")
 
   def close(): Unit =
     connection.foreach: conn =>
       try conn.flush(Duration.ofSeconds(1))
       catch case e: Exception => logger.warn(s"flush failed: ${e.getMessage}")
       finally conn.close()
-
-private object NatsPublisher:
-
-  object subject:
-    val streamer = "lila.streamer"

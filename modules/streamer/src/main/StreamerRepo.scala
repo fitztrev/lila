@@ -172,7 +172,7 @@ final class StreamerRepo(
             bid(streamer.id),
             set("twitch" -> tu, "updatedAt" -> nowInstant)
           )
-        _ <- publish((streamer.id :: previousOwners).distinct*)
+        _ <- publish(streamer.id :: previousOwners*)
       yield tu.fullUrl
 
     def linkYoutube(streamer: Streamer, channelId: String): Fu[Url] =
@@ -186,5 +186,5 @@ final class StreamerRepo(
           .one(clearQuery, unset("youtube"), upsert = false, multi = true)
         _ <- coll.update
           .one(bid(streamer.id), set("youtube" -> newYoutube, "updatedAt" -> nowInstant))
-        _ <- publish((streamer.id :: previousOwners).distinct*)
+        _ <- publish(streamer.id :: previousOwners*)
       yield newYoutube.fullUrl
