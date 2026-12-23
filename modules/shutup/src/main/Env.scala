@@ -1,20 +1,33 @@
 package lila.shutup
 
 import com.softwaremill.macwire.*
+import play.api.Configuration
 
+import lila.common.{ Bus, Lilakka }
 import lila.core.config.*
 
 @Module
 final class Env(
+    appConfig: Configuration,
     relationApi: lila.core.relation.RelationApi,
     reportApi: lila.core.report.ReportApi,
     gameRepo: lila.core.game.GameRepo,
     userApi: lila.core.user.UserApi,
-    db: lila.db.Db
+    db: lila.db.Db,
+    shutdown: org.apache.pekko.actor.CoordinatedShutdown
 )(using Executor):
 
   private val coll = db(CollName("shutup"))
 
   val analyser = Analyser
+
+  import NatsPublisher.given
+  private val natsConfig = appConfig.get[NatsPublisher.Config]("nats")
+  private val nats = wire[NatsPublisher]
+
+  Lilakka.shutdown(shutdown, _.PhaseBeforeServiceUnbind, "Close NATS moderation connection"): () =>
+    fuccess(nats.close())
+
+  Bus.sub[lila.core.misc.streamer.StreamerUpdate](s => nats.streamer(s.doc))
 
   val api = wire[ShutupApi]

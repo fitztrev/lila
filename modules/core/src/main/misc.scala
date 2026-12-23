@@ -14,6 +14,9 @@ package streamer:
   case class StreamInfo(name: String, lang: String)
   case class StreamersOnline(streamers: Map[UserId, StreamInfo])
 
+  // the streamer's database document, sent after it was changed
+  case class StreamerUpdate(doc: play.api.libs.json.JsObject)
+
 package clas:
 
   enum ClasBus:
