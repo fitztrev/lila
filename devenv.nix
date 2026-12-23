@@ -103,7 +103,6 @@ in
   env = {
     pnpm_config_pm_on_fail = "error";
     REDIS_URI = "redis://127.0.0.1:${toString config.processes.redis.ports.main.value}";
-    # read by lila and the `nats` CLI
     NATS_URL = "nats://127.0.0.1:${toString config.processes.nats.ports.main.value}";
   };
 
@@ -229,7 +228,6 @@ in
       exec = "oxfmt";
     };
     "nats:stream" = {
-      # keeps every lila.* event so workers can consume them later; needs the nats process running
       exec = ''
         if nats stream info lila >/dev/null 2>&1; then
           nats stream edit lila --subjects 'lila.>' --force

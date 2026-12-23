@@ -21,15 +21,12 @@ final class StreamerRepo(
   def byId(id: Streamer.Id): Fu[Option[Streamer]] = coll.byId[Streamer](id)
   def byIds(ids: Iterable[Streamer.Id]): Fu[List[Streamer]] = coll.byIds[Streamer, Streamer.Id](ids)
 
-  // Send the current documents to NATS. Call it after every write,
-  // except for the automatic ones that happen all the time: seenAt, liveAt, live video IDs.
   private def publish(ids: Streamer.Id*): Funit =
     import lila.db.JSON.given
     coll
       .list[JsObject](inIds(ids))
       .map(_.foreach(doc => lila.common.Bus.pub(lila.core.misc.streamer.StreamerUpdate(doc))))
 
-  // demote first, so that the last published document isn't an approved one
   def delete(user: User): Funit =
     demote(user.id) >> coll.delete.one(bid(user.id)).void
 

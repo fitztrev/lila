@@ -12,15 +12,11 @@ final private class NatsPublisher(config: NatsPublisher.Config)(using Executor):
 
   private lazy val logger = lila.log("nats")
 
-  // jnats reports every failed connection attempt: log each distinct problem once a minute at most
   private val logOnce = scalalib.cache.OnceEvery.hashCode[String](1.minute)
   private def warn(msg: String) = if logOnce(msg) then logger.warn(msg)
 
-  // unconfigured (local dev by default): publish() then just logs instead of connecting
   private val enabled = config.url.nonEmpty
 
-  // handed over by the connection listener, even while the server is still unreachable.
-  // jnats then buffers what we publish until it's connected.
   @volatile private var connection: Option[Connection] = None
 
   private val errorListener = new ErrorListener:
@@ -39,19 +35,16 @@ final private class NatsPublisher(config: NatsPublisher.Config)(using Executor):
     .connectionName("lila")
     .connectionTimeout(Duration.ofSeconds(2))
     .maxReconnects(-1)
-    // never block the publishing thread on a full queue, drop instead
     .maxMessagesInOutgoingQueue(20_000)
     .discardMessagesWhenOutgoingQueueFull()
     .connectionListener(connectionListener)
     .errorListener(errorListener)
     .build()
 
-  // keeps trying until the server is reachable
   if enabled then Nats.connectAsynchronously(options, true)
 
   def streamer(doc: JsObject): Unit = publish(subject.streamer)(doc)
 
-  // the event is only built when it's actually sent or logged
   private def publish(subject: String)(event: => JsObject): Unit =
     def payload = Json.stringify(event + ("at" -> Json.toJson(nowInstant.toEpochMilli)))
     connection match
