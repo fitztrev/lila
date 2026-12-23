@@ -47,6 +47,7 @@ final class Env(
   import game.given
   val notifyM: lila.notify.Env = wire[lila.notify.Env]
   val irc: lila.irc.Env = wire[lila.irc.Env]
+  val nats: lila.nats.Env = wire[lila.nats.Env]
   val report: lila.report.Env = wire[lila.report.Env]
   val shutup: lila.shutup.Env = wire[lila.shutup.Env]
   val chat: lila.chat.Env = wire[lila.chat.Env]

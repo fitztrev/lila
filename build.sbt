@@ -92,7 +92,7 @@ lazy val modules = Seq(
   setup, video, fide, title, push,
   // and then the smaller ones
   pool, lobby, relation, tv, coordinate, feed, history, recap,
-  shutup, appeal, irc, explorer, learn, event, coach,
+  shutup, appeal, irc, nats, explorer, learn, event, coach,
   practice, evalCache, irwin, bot, racer, cms, i18n, jsBot,
   socket, bookmark, studySearch, gameSearch, forumSearch, teamSearch, irc
 )
@@ -367,7 +367,7 @@ lazy val security = module("security",
 
 lazy val shutup = module("shutup",
   Seq(db, mon),
-  Seq(jnats) ++ tests.bundle
+  tests.bundle
 )
 
 lazy val challenge = module("challenge",
@@ -529,6 +529,11 @@ lazy val ui = module("ui",
 lazy val irc = module("irc",
   Seq(common, mon),
   playWs.bundle
+)
+
+lazy val nats = module("nats",
+  Seq(common, mon),
+  Seq(jnats)
 )
 
 lazy val web = module("web",

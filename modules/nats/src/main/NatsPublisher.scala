@@ -1,4 +1,4 @@
-package lila.shutup
+package lila.nats
 
 import io.nats.client.{ Connection, ConnectionListener, ErrorListener, Message, Nats, Options }
 import java.nio.charset.StandardCharsets.UTF_8
@@ -39,7 +39,7 @@ final private class NatsPublisher(config: NatsPublisher.Config)(using Executor):
     .connectionName("lila")
     .connectionTimeout(Duration.ofSeconds(2))
     .maxReconnects(-1)
-    // moderation is out-of-band: never block the publishing thread on a full queue, drop instead
+    // never block the publishing thread on a full queue, drop instead
     .maxMessagesInOutgoingQueue(20_000)
     .discardMessagesWhenOutgoingQueueFull()
     .connectionListener(connectionListener)

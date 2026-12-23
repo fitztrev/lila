@@ -21,7 +21,7 @@ final class StreamerRepo(
   def byId(id: Streamer.Id): Fu[Option[Streamer]] = coll.byId[Streamer](id)
   def byIds(ids: Iterable[Streamer.Id]): Fu[List[Streamer]] = coll.byIds[Streamer, Streamer.Id](ids)
 
-  // Send the current documents to the moderation tools. Call it after every write,
+  // Send the current documents to NATS. Call it after every write,
   // except for the automatic ones that happen all the time: seenAt, liveAt, live video IDs.
   private def publish(ids: Streamer.Id*): Funit =
     import lila.db.JSON.given
