@@ -21,8 +21,9 @@ final class StreamerRepo(
   def byId(id: Streamer.Id): Fu[Option[Streamer]] = coll.byId[Streamer](id)
   def byIds(ids: Iterable[Streamer.Id]): Fu[List[Streamer]] = coll.byIds[Streamer, Streamer.Id](ids)
 
-  def delete(user: User): Funit =
-    coll.delete.one(bid(user.id)).void
+  // returns the deleted streamer
+  private[streamer] def delete(user: User): Fu[Option[Streamer]] =
+    coll.findAndRemove(bid(user.id)).map(_.result[Streamer])
 
   def create(u: User): Funit =
     coll.insert.one(Streamer.make(u)).void.recover(lila.db.ignoreDuplicateKey)
@@ -96,18 +97,24 @@ final class StreamerRepo(
       .map(_.value.flatMap(_.asOpt[Streamer]))
 
   // unapprove after 6 weeks if you never streamed (was originally 1 week)
-  private[streamer] def autoDemoteFakes: Funit =
-    coll.update
-      .one(
+  // returns the streamers as they were before
+  private[streamer] def autoDemoteFakes: Fu[List[Streamer]] =
+    for
+      fakes <- coll.list[Streamer]:
         bdoc(
           "liveAt".exists(false),
           "approval.granted" -> true,
           "approval.lastGrantedAt".lt(nowInstant.minusWeeks(6))
-        ),
-        set("approval.granted" -> false, "demoted" -> true),
-        multi = true
-      )
-      .void
+        )
+      _ <- fakes.nonEmpty.so:
+        coll.update
+          .one(
+            inIds(fakes.map(_.id)),
+            set("approval.granted" -> false, "demoted" -> true),
+            multi = true
+          )
+          .void
+    yield fakes
 
   private[streamer] def updateYoutubeChannels(
       tubers: List[Youtube.StreamerWithYoutube],
@@ -151,12 +158,19 @@ final class StreamerRepo(
     private def dbKey(platform: Platform): String =
       if platform == "youtube" then "youtube" else "twitch"
 
-    def unlink(streamer: Streamer, platform: Platform): Funit =
+    private[streamer] def unlink(streamer: Streamer, platform: Platform): Funit =
       coll.update.one(bid(streamer.id), unset(dbKey(platform)) ++ set("updatedAt" -> nowInstant)).void
 
-    def linkTwitch(streamer: Streamer, tu: Streamer.Twitch): Fu[Url] =
+    private def otherApproved(streamer: Streamer, channelQuery: Bdoc): Fu[List[Streamer]] =
+      coll
+        .list[Streamer](channelQuery ++ bdoc("approval.granted" -> true))
+        .map(_.filter(_.id != streamer.id))
+
+    // returns the other approved streamers that lost this channel, as they were before
+    private[streamer] def linkTwitch(streamer: Streamer, tu: Streamer.Twitch): Fu[List[Streamer]] =
       val clearQuery = or(bdoc("twitch.id" -> tu.id), bdoc("twitch.login" -> tu.login))
       for
+        losers <- otherApproved(streamer, clearQuery)
         _ <- coll
           .update(ordered = false)
           .one(clearQuery, unset("twitch"), upsert = false, multi = true)
@@ -165,15 +179,16 @@ final class StreamerRepo(
             bid(streamer.id),
             set("twitch" -> tu, "updatedAt" -> nowInstant)
           )
-      yield tu.fullUrl
+      yield losers
 
-    def linkYoutube(streamer: Streamer, channelId: String): Fu[Url] =
-      val newYoutube =
-        streamer.youtube.fold(Streamer.Youtube(channelId, none, none))(_.copy(channelId = channelId))
+    // returns the other approved streamers that lost this channel, as they were before
+    private[streamer] def linkYoutube(streamer: Streamer, youtube: Streamer.Youtube): Fu[List[Streamer]] =
+      val clearQuery = bdoc("youtube.channelId" -> youtube.channelId)
       for
+        losers <- otherApproved(streamer, clearQuery)
         _ <- coll
           .update(ordered = false)
-          .one(bdoc("youtube.channelId" -> channelId), unset("youtube"), upsert = false, multi = true)
+          .one(clearQuery, unset("youtube"), upsert = false, multi = true)
         _ <- coll.update
-          .one(bid(streamer.id), set("youtube" -> newYoutube, "updatedAt" -> nowInstant))
-      yield newYoutube.fullUrl
+          .one(bid(streamer.id), set("youtube" -> youtube, "updatedAt" -> nowInstant))
+      yield losers

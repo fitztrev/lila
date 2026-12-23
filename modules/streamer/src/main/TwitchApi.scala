@@ -88,8 +88,12 @@ final private class TwitchApi(
             .find: s =>
               (s.twitch.exists(_.id == helix.user_id)) && filter(TwitchStream(helix, s))
             .map: streamer =>
-              if streamer.twitch.exists(_.login != helix.user_login)
-              then discard(repo.setTwitchLogin(streamer.id, helix.user_login)) // rare
+              streamer.twitch
+                .filter(_.login != helix.user_login)
+                .foreach: twitch => // rare
+                  val renamed = streamer.copy(twitch = twitch.copy(login = helix.user_login).some)
+                  for _ <- repo.setTwitchLogin(streamer.id, helix.user_login)
+                  yield lila.common.Bus.pub(renamed.toUpdate)
               Twitch.TwitchStream(helix, streamer)
 
   def onMessage(rawBody: String, headers: Headers): Fu[Option[String]] =

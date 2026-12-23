@@ -32,5 +32,6 @@ final class Env(
   lila.common.Bus.sub[lila.core.user.ProfileUpdate](u => nats.profile(u.user, u.profile))
   lila.common.Bus.sub[lila.core.team.TeamCreate](c => nats.teamCreate(c.team))
   lila.common.Bus.sub[lila.core.team.TeamUpdate](u => nats.teamUpdate(u.team, u.previous, u.me, u.byMod))
+  lila.common.Bus.sub[lila.core.streamer.StreamerUpdate](s => nats.streamer(s))
 
   val api = wire[ShutupApi]
